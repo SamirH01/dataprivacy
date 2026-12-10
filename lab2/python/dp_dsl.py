@@ -46,6 +46,9 @@ class DP_DSL:
         """
         total_budget = budget
 
+        if budget <= 0:
+            raise InvalidParameter(f"budget must be positive, got {budget}")
+
         self._total_budget = total_budget
         self._used_budget = 0.0
 
@@ -90,11 +93,11 @@ class DP_DSL:
         """
         # TODO: Implement budget consumption logic
 
-        if epsilon < 0:
+        if epsilon <= 0:
             raise InvalidParameter("budget must be a finite positive number") 
             
         if self._used_budget + epsilon  >= self._total_budget:
-            raise InsufficientBudget("Insufficient budget remains")
+            raise InsufficientBudget(epsilon, self.get_remaining_budget)
 
         self._used_budget  += epsilon
 
@@ -177,12 +180,12 @@ class DP_DSL:
             counts2[data] += 1
 
         for data in dataset2._get_data():
-            if counts2[data] > 1:
+            if counts2[data] > 0:
                 intersected_data.append(data)
                 counts2[data] -= 1
 
         new_stability = dataset1.stability + dataset2.stability
-        return dataset._create_new(intersected_data, new_stability)
+        return dataset1._create_new(intersected_data, new_stability)
 
     def group_by(self, key_func: Callable[[T], K], dataset: Dataset[T]) -> Dataset[Tuple[K, List[T]]]:
         """Group dataset by key function (stability doubles)
@@ -261,8 +264,10 @@ class DP_DSL:
         """
         # TODO: Implement DP count measurement
         sensitivity = 1.0
-    
+
         true_count = len(dataset)
+
+        self._consume_budget(epsilon)
 
         noisy_count = self._add_laplace_noise(true_count, sensitivity, epsilon)
 
@@ -287,7 +292,7 @@ class DP_DSL:
         """
         # TODO: Implement DP sum measurement
 
-        self._consume_budget = epsilon
+        self._consume_budget(epsilon)
 
         clamped_data = []
         for data in dataset._get_data():
@@ -296,11 +301,9 @@ class DP_DSL:
         true_sum = sum(clamped_data)
 
         base_sensitivity = max(abs(lower_bound), abs(upper_bound))
-        effecctive_sensitivity = dataset.stability * base_sensitivity        
+        effective_sensitivity = dataset.stability * base_sensitivity        
 
-        scale = effecctive_sensitivity / epsilon
-        noise = self._add_laplace_noise(true_sum, scale, epsilon)
-        noisy_sum = true_sum + noise
+        noisy_sum = self._add_laplace_noise(true_sum, effective_sensitivity, epsilon)
 
         return DPResult(noisy_sum, epsilon)
 
@@ -373,9 +376,11 @@ class DP_DSL:
         # TODO: Implement budget status reporting
         remaining = self._total_budget - self._used_budget
         return {
-            "total": self._total_budget,
-            "used": self._used_budget,
-            "remaining": remaining,
+            "total_budget": self._total_budget,
+            "used_budget": self._used_budget,
+            "remaining_budget": remaining,
+            "usage_percentage": (self._used_budget / self._total_budget) * 100,
+
         }
 
     def __str__(self) -> str:
@@ -385,9 +390,9 @@ class DP_DSL:
         # TODO: Implement string representation
         status = self.budget_status()
         return (
-            f"DP_DSL(total_budget={status['total']}, "
-            f"used_budget={status['used']}, "
-            f"remaining={status['remaining']})"
+            f"DP_DSL(total_budget={status['total_budget']}, "
+            f"used_budget={status['used_budget']}, "
+            f"remaining={status['remaining_budget']})"
         )
 
     def __repr__(self) -> str:
