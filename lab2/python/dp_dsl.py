@@ -52,6 +52,9 @@ class DP_DSL:
         self._total_budget = total_budget
         self._used_budget = 0.0
 
+        self._in_partition = False
+        self._partition_epsilon = 0.0
+
     # ============================================================================
     # Budget Management Methods (STUDENT TODO)
     # ============================================================================
@@ -96,8 +99,13 @@ class DP_DSL:
         if epsilon <= 0:
             raise InvalidParameter("budget must be a finite positive number") 
             
-        if self._used_budget + epsilon  >= self._total_budget:
-            raise InsufficientBudget(epsilon, self.get_remaining_budget)
+        if self._in_partition:
+            if epsilon > self._partition_epsilon:
+                raise InsufficientBudget(epsilon, self._partition_epsilon)
+            return
+    
+        if self._used_budget + epsilon  > self._total_budget:
+            raise InsufficientBudget(epsilon, self.get_remaining_budget())
 
         self._used_budget  += epsilon
 
@@ -240,10 +248,16 @@ class DP_DSL:
                 buckets[k].append(data)
 
         results = []
-        for k in keys:
-            shard = dataset._create_new(buckets[k], dataset.stability)
-            result = computation(k, shard)
-            results.append((k, result))
+        self._in_partition = True
+        self._partition_epsilon = epsilon
+        try:
+            for k in keys:
+                shard = dataset._create_new(buckets[k], dataset.stability)
+                result = computation(k, shard)
+                results.append((k, result))
+        finally:
+            self._in_partition = False
+            self._partition_epsilon = 0.0
 
         return results
 
@@ -269,7 +283,9 @@ class DP_DSL:
 
         self._consume_budget(epsilon)
 
-        noisy_count = self._add_laplace_noise(true_count, sensitivity, epsilon)
+        effective_sensitivity = dataset.stability * sensitivity
+
+        noisy_count = self._add_laplace_noise(true_count, effective_sensitivity, epsilon)
 
         return DPResult(noisy_count, epsilon)
 
@@ -301,6 +317,7 @@ class DP_DSL:
         true_sum = sum(clamped_data)
 
         base_sensitivity = max(abs(lower_bound), abs(upper_bound))
+
         effective_sensitivity = dataset.stability * base_sensitivity        
 
         noisy_sum = self._add_laplace_noise(true_sum, effective_sensitivity, epsilon)
@@ -390,9 +407,9 @@ class DP_DSL:
         # TODO: Implement string representation
         status = self.budget_status()
         return (
-            f"DP_DSL(total_budget={status['total_budget']}, "
-            f"used_budget={status['used_budget']}, "
-            f"remaining={status['remaining_budget']})"
+            f"DP_DSL(budget={status['used_budget']:.3f}/{status['total_budget']:.3f}, "
+            f"used={status['usage_percentage']:.1f}%, "
+            f"remaining={status['remaining_budget']:.3f})"
         )
 
     def __repr__(self) -> str:
